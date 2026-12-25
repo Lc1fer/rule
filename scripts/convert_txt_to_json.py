@@ -1,4 +1,4 @@
-"""Convert four managed TXT rule sets to JSON and SRS using only Python's stdlib."""
+"""Convert managed TXT rule sets to JSON and SRS using only Python's stdlib."""
 
 import argparse
 from collections import deque
@@ -13,7 +13,7 @@ import tempfile
 import zlib
 
 BASE_DIR = Path(__file__).resolve().parent.parent
-RULE_NAMES = ("direct", "override", "proxy", "reject")
+RULE_NAMES = ("direct", "lan", "override", "proxy", "reject", "us")
 RULE_TYPES = {
     "DOMAIN": "domain",
     "DOMAIN-SUFFIX": "domain_suffix",
@@ -22,7 +22,9 @@ RULE_TYPES = {
     "IP-CIDR6": "ip_cidr",
     "PROCESS-NAME": "process_name",
 }
-SRS_VERSION = 1
+DOMAIN_RULE_TYPES = frozenset({"DOMAIN", "DOMAIN-SUFFIX", "DOMAIN-KEYWORD"})
+SRS_VERSION = 2
+SUPPORTED_SRS_VERSIONS = (1, 2)
 # Wire tags from sing-box's common/srs/binary.go; independent of TXT rule names.
 SRS_RULE_DEFAULT = 0
 SRS_ITEM_DOMAIN = 2
@@ -57,23 +59,30 @@ def append_string_list(buffer, values):
         buffer.extend(sized_bytes(value.encode("utf-8")))
 
 
-def encode_domain_matcher(domains, suffixes):
-    """Serialize a breadth-first succinct trie with SRS v1 suffix markers.
+def encode_domain_matcher(domains, suffixes, *, srs_version=SRS_VERSION):
+    """Serialize a breadth-first succinct trie with SRS v1/v2 suffix markers.
 
     Format references (wire compatibility, no runtime dependencies):
     github.com/SagerNet/sing/blob/v0.7.0/common/domain/{matcher,set}.go
     A suffix without a leading dot includes the root and all subdomains;
-    a leading dot matches subdomains only. Reverse Unicode characters before
-    UTF-8 encoding, as the official matcher does.
+    a leading dot matches subdomains only. SRS v2 uses rootLabel ('\\n') to
+    store root+subdomain suffixes once instead of duplicating them as in v1.
+    Reverse Unicode characters before UTF-8 encoding, as the official matcher does.
     """
+    if srs_version not in SUPPORTED_SRS_VERSIONS:
+        raise ValueError(f"unsupported SRS version: {srs_version}")
     suffixes = set(suffixes)
-    subdomains = {value if value.startswith(".") else "." + value for value in suffixes}
-    keys = set(domains)
-    keys.difference_update(subdomains)
-    keys.update(value for value in suffixes if not value.startswith("."))
-    keys.update("\r" + value for value in subdomains)
+    if srs_version == 1:
+        subdomains = {value if value.startswith(".") else "." + value for value in suffixes}
+        keys = set(domains) - suffixes - subdomains
+        keys.update(value for value in suffixes if not value.startswith("."))
+        keys.update("\r" + value for value in subdomains)
+        del subdomains
+    else:
+        keys = set(domains) - suffixes
+        keys.update(("\r" if value.startswith(".") else "\n") + value for value in suffixes)
     encoded_keys = sorted(key[::-1].encode("utf-8") for key in keys)
-    del keys, subdomains, suffixes
+    del keys, suffixes
 
     leaves, bitmap, labels = [], [], bytearray()
 
@@ -157,12 +166,14 @@ def rule_groups(rules):
     return groups
 
 
-def encode_srs(rules):
-    """Encode only the fields accepted by this TXT converter, as SRS v1.
+def encode_srs(rules, *, srs_version=SRS_VERSION):
+    """Encode only the fields accepted by this TXT converter, as SRS v1 or v2.
 
     Layout: SagerNet/sing-box v1.12.0 common/srs/binary.go.
-    Keep the version fixed; new rule types require explicit encoder support.
+    Keep supported versions explicit; new rule types require explicit encoder support.
     """
+    if srs_version not in SUPPORTED_SRS_VERSIONS:
+        raise ValueError(f"unsupported SRS version: {srs_version}")
     unsupported = rules.keys() - SRS_SUPPORTED_FIELDS
     if unsupported:
         raise ValueError(f"unsupported SRS fields: {', '.join(sorted(unsupported))}")
@@ -172,7 +183,13 @@ def encode_srs(rules):
         payload.append(SRS_RULE_DEFAULT)
         if group.get("domain") or group.get("domain_suffix"):
             payload.append(SRS_ITEM_DOMAIN)
-            payload.extend(encode_domain_matcher(group.get("domain", []), group.get("domain_suffix", [])))
+            payload.extend(
+                encode_domain_matcher(
+                    group.get("domain", []),
+                    group.get("domain_suffix", []),
+                    srs_version=srs_version,
+                )
+            )
         if group.get("domain_keyword"):
             payload.append(SRS_ITEM_DOMAIN_KEYWORD)
             append_string_list(payload, group["domain_keyword"])
@@ -183,7 +200,7 @@ def encode_srs(rules):
             payload.append(SRS_ITEM_PROCESS_NAME)
             append_string_list(payload, group["process_name"])
         payload.extend((SRS_ITEM_FINAL, 0))  # End of items, invert=false.
-    return b"SRS" + bytes([SRS_VERSION]) + zlib.compress(payload, level=9)
+    return b"SRS" + bytes([srs_version]) + zlib.compress(payload, level=9)
 
 
 def parse_rule(line, skipped_types):
@@ -207,6 +224,11 @@ def parse_rule(line, skipped_types):
         return key, value
     if key != "PROCESS-NAME" and any(character.isspace() for character in value):
         raise ValueError("whitespace inside rule value")
+    if key in DOMAIN_RULE_TYPES:
+        # sing-box lowercases incoming hostnames at match time but does not lowercase rule entries.
+        value = value.lower()
+        if not value.strip("."):
+            raise ValueError(f"invalid {key} value: {parts[1]}")
     if is_ip:
         network = parse_ip_network(value, strict=False)
         expected_version = 6 if key == "IP-CIDR6" else 4
@@ -216,8 +238,53 @@ def parse_rule(line, skipped_types):
     return key, value
 
 
+def prune_rules(rules):
+    """Drop domains/suffixes covered by a broader suffix and collapse overlapping CIDRs."""
+    suffixes = rules.get("domain_suffix", [])
+    if suffixes:
+        root_suffixes = {value for value in suffixes if not value.startswith(".")}
+        dot_suffixes = {value for value in suffixes if value.startswith(".")}
+
+        def covered_by_suffix(host, *, allow_exact):
+            if allow_exact and host in root_suffixes:
+                return True
+            dot = host.find(".")
+            while dot != -1:
+                parent = host[dot + 1:]
+                if parent in root_suffixes or f".{parent}" in dot_suffixes:
+                    return True
+                dot = host.find(".", dot + 1)
+            return False
+
+        if "domain" in rules:
+            rules["domain"] = [
+                host for host in rules["domain"]
+                if not covered_by_suffix(host, allow_exact=True)
+            ]
+        rules["domain_suffix"] = [
+            value for value in suffixes
+            if (
+                value[1:] not in root_suffixes and not covered_by_suffix(value[1:], allow_exact=False)
+                if value.startswith(".")
+                else not covered_by_suffix(value, allow_exact=False)
+            )
+        ]
+
+    if "ip_cidr" in rules:
+        v4 = []
+        v6 = []
+        for cidr in rules["ip_cidr"]:
+            network = parse_ip_network(cidr)
+            (v4 if network.version == 4 else v6).append(network)
+        collapsed = [str(net) for net in ipaddress.collapse_addresses(v4)]
+        collapsed.extend(str(net) for net in ipaddress.collapse_addresses(v6))
+        rules["ip_cidr"] = collapsed
+
+    return {field: values for field, values in rules.items() if values}
+
+
 def process_file(txt_path, *, skip_unsupported_types=()):
-    """Skip GEOIP during conversion; validate and deduplicate other rules."""
+    """Skip GEOIP during conversion; validate, normalize, deduplicate, and prune other rules."""
     txt_path = Path(txt_path)
     skipped_types = {key.upper() for key in skip_unsupported_types}
     if skipped_types - SKIPPABLE_TYPES:
@@ -230,7 +297,7 @@ def process_file(txt_path, *, skip_unsupported_types=()):
                 line = raw_line.strip()
                 if not line or line.startswith(("#", "//", ";")):
                     continue
-                # Existing TXT rules use whitespace-separated trailing comments.
+                # Existing TXT rules may use whitespace-separated trailing comments.
                 line = TRAILING_COMMENT.split(line, maxsplit=1)[0].rstrip()
                 try:
                     parsed = parse_rule(line, skipped_types)
@@ -247,7 +314,8 @@ def process_file(txt_path, *, skip_unsupported_types=()):
         raise ValueError(f"{txt_path}: invalid UTF-8 input: {error.reason}") from error
     for key, count in skipped.items():
         print(f"{txt_path}: skipped {count} {key} rules (explicitly requested; no sing-box equivalent)", file=sys.stderr)
-    return {field: list(values) for field, values in rules.items() if values}
+    deduplicated = {field: list(values) for field, values in rules.items() if values}
+    return prune_rules(deduplicated)
 
 
 def plan_publication(outputs):
@@ -270,7 +338,7 @@ def plan_publication(outputs):
     return planned
 
 
-def stage_rule_set(txt_path, output_dir, staging_dir, *, skip_unsupported_types=()):
+def stage_rule_set(txt_path, output_dir, staging_dir, *, skip_unsupported_types=(), srs_version=SRS_VERSION):
     """Build both formats for one category; rule data is released on return."""
     rules = process_file(txt_path, skip_unsupported_types=skip_unsupported_types)
     count = sum(map(len, rules.values()))
@@ -278,17 +346,19 @@ def stage_rule_set(txt_path, output_dir, staging_dir, *, skip_unsupported_types=
     staged_srs = staging_dir / f"{txt_path.stem}.srs"
     # Stream JSON to avoid keeping the complete text and UTF-8 byte copy in memory.
     with staged_json.open("w", encoding="utf-8", newline="\n") as destination:
-        json.dump({"version": SRS_VERSION, "rules": rule_groups(rules)},
+        json.dump({"version": srs_version, "rules": rule_groups(rules)},
                   destination, ensure_ascii=False, indent=2)
         destination.write("\n")
-    staged_srs.write_bytes(encode_srs(rules))
+    staged_srs.write_bytes(encode_srs(rules, srs_version=srs_version))
     return [
         (staged_json, output_dir / staged_json.name, count),
         (staged_srs, output_dir / staged_srs.name, count),
     ]
 
 
-def convert_files(base_dir=BASE_DIR, output_dir=None, *, skip_unsupported_types=()):
+def convert_files(base_dir=BASE_DIR, output_dir=None, *, skip_unsupported_types=(), srs_version=SRS_VERSION):
+    if srs_version not in SUPPORTED_SRS_VERSIONS:
+        raise ValueError(f"unsupported SRS version: {srs_version}")
     # Materialize one-shot iterables once so every category uses the same policy.
     skip_unsupported_types = tuple(skip_unsupported_types)
     base_dir = Path(base_dir)
@@ -303,6 +373,7 @@ def convert_files(base_dir=BASE_DIR, output_dir=None, *, skip_unsupported_types=
             outputs.extend(stage_rule_set(
                 base_dir / f"{name}.txt", output_dir, staging_dir,
                 skip_unsupported_types=skip_unsupported_types,
+                srs_version=srs_version,
             ))
         for temporary, path, count, unchanged in plan_publication(outputs):
             if unchanged:
@@ -317,11 +388,18 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--rule-dir", type=Path, default=BASE_DIR)
     parser.add_argument("--output-dir", type=Path)
+    parser.add_argument("--srs-version", type=int, choices=SUPPORTED_SRS_VERSIONS, default=SRS_VERSION,
+                        help=f"SRS / JSON rule-set format version (default: {SRS_VERSION}; use 1 for sing-box 1.8/1.9)")
     parser.add_argument("--skip-unsupported-type", action="append", default=[], choices=sorted(SKIPPABLE_TYPES),
                         help="explicitly omit USER-AGENT rules with a warning; other unknown types still fail")
     args = parser.parse_args()
     try:
-        convert_files(args.rule_dir, args.output_dir, skip_unsupported_types=args.skip_unsupported_type)
+        convert_files(
+            args.rule_dir,
+            args.output_dir,
+            skip_unsupported_types=args.skip_unsupported_type,
+            srs_version=args.srs_version,
+        )
     except (OSError, ValueError) as error:
         print(f"Conversion failed: {error}", file=sys.stderr)
         return 1

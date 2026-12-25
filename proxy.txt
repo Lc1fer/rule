@@ -1,14 +1,13 @@
-# 更新时间：2026-09-18 22:32
+# 更新时间：2026-12-25 14:03
 
 DOMAIN,44wilhpljf.execute-api.ap-southeast-1.amazonaws.com
 DOMAIN,a248.e.akamai.net
 DOMAIN,a771.dscq.akamai.net
 DOMAIN,addons.mozilla.org
-DOMAIN,amp-api.podcasts.apple.com // Podcasts
+DOMAIN,amp-api.podcasts.apple.com
 DOMAIN,api-abematv.bucketeer.jp
-DOMAIN,api.viu.now.com
 DOMAIN,apm-misaka.biliapi.net
-DOMAIN,apple-relay.apple.com // Apple Intelligence
+DOMAIN,apple-relay.apple.com
 DOMAIN,apple-relay.cloudflare.com
 DOMAIN,apple-relay.fastly-edge.com
 DOMAIN,apple.comscoreresearch.com
@@ -22,9 +21,9 @@ DOMAIN,az668014.vo.msecnd.net
 DOMAIN,bahamut.akamaized.net
 DOMAIN,bcbolt446c5271-a.akamaihd.net
 DOMAIN,bcbolthboa-a.akamaihd.net
-DOMAIN,beta.music.apple.com // Apple Music Web
+DOMAIN,beta.music.apple.com
 DOMAIN,books.apple.com
-DOMAIN,books.itunes.apple.com // iBooks Store download
+DOMAIN,books.itunes.apple.com
 DOMAIN,c.mi.com
 DOMAIN,cbsi.live.ott.irdeto.com
 DOMAIN,cbsplaylistserver.aws.syncbak.com
@@ -56,12 +55,11 @@ DOMAIN,dfp6rglgjqszk.cloudfront.net
 DOMAIN,disk.yandex.com
 DOMAIN,dmqdd6hw24ucf.cloudfront.net
 DOMAIN,edge.api.brightcove.com
-DOMAIN,facetime.apple.com // FaceTime Links
+DOMAIN,facetime.apple.com
 DOMAIN,fls-na.amazon.com
 DOMAIN,gamer-cds.cdn.hinet.net
 DOMAIN,gamer2-cds.cdn.hinet.net
 DOMAIN,gateway.icloud.com
-DOMAIN,github.global.ssl.fastly.net
 DOMAIN,hamifans.emome.net
 DOMAIN,hboasia1-i.akamaihd.net
 DOMAIN,hboasia2-i.akamaihd.net
@@ -84,7 +82,7 @@ DOMAIN,linear.tv.apple.com
 DOMAIN,link.theplatform.com
 DOMAIN,litvfreemobile-hichannel.cdn.hinet.net
 DOMAIN,login.alibaba.com
-DOMAIN,lookup-api.apple.com // Look Up
+DOMAIN,lookup-api.apple.com
 DOMAIN,merchant-rating.alibaba.com
 DOMAIN,new.c.mi.com
 DOMAIN,news-assets.apple.com
@@ -99,7 +97,7 @@ DOMAIN,p.bstarstatic.com
 DOMAIN,payments-jp.amazon.com
 DOMAIN,play-edge.itunes.apple.com
 DOMAIN,players.brightcove.net
-DOMAIN,radio.itunes.apple.com // Apple Music Radio
+DOMAIN,radio.itunes.apple.com
 DOMAIN,s3-ap-northeast-1.amazonaws.com
 DOMAIN,s3-ap-southeast-1.amazonaws.com
 DOMAIN,s3-ap-southeast-2.amazonaws.com
@@ -160,7 +158,7 @@ DOMAIN-SUFFIX,apkmirror.com
 DOMAIN-SUFFIX,apkpure.com
 DOMAIN-SUFFIX,apple.news
 DOMAIN-SUFFIX,appspot.com
-DOMAIN-SUFFIX,appsto.re // Apple URL Shortener
+DOMAIN-SUFFIX,appsto.re
 DOMAIN-SUFFIX,archive.md
 DOMAIN-SUFFIX,archive.org
 DOMAIN-SUFFIX,archiveofourown.org
@@ -557,7 +555,7 @@ DOMAIN-SUFFIX,sm.ms
 DOMAIN-SUFFIX,smartmailcloud.com
 DOMAIN-SUFFIX,smartmediarep.com
 DOMAIN-SUFFIX,smh.com.au
-DOMAIN-SUFFIX,smoot.apple.com // Spotlight
+DOMAIN-SUFFIX,smoot.apple.com
 DOMAIN-SUFFIX,sndcdn.com
 DOMAIN-SUFFIX,soundcloud.com
 DOMAIN-SUFFIX,speakerdeck.com
@@ -738,14 +736,11 @@ IP-CIDR,210.71.227.202/32,no-resolve
 IP-CIDR,23.211.15.99/32,no-resolve
 IP-CIDR,23.53.32.88/32,no-resolve
 IP-CIDR,91.105.192.0/23,no-resolve
-IP-CIDR,91.108.12.0/22,no-resolve
-IP-CIDR,91.108.16.0/22,no-resolve
-IP-CIDR,91.108.20.0/22,no-resolve
+IP-CIDR,91.108.16.0/21,no-resolve
 IP-CIDR,91.108.4.0/22,no-resolve
 IP-CIDR,91.108.56.0/22,no-resolve
-IP-CIDR,91.108.8.0/22,no-resolve
+IP-CIDR,91.108.8.0/21,no-resolve
 IP-CIDR6,2001:67c:4e8::/48,no-resolve
-IP-CIDR6,2001:b28:f23c::/48,no-resolve
-IP-CIDR6,2001:b28:f23d::/48,no-resolve
+IP-CIDR6,2001:b28:f23c::/47,no-resolve
 IP-CIDR6,2001:b28:f23f::/48,no-resolve
 IP-CIDR6,2a0a:f280::/32,no-resolve

@@ -1,4 +1,4 @@
-# 更新时间：2026-11-24 13:12
+# 更新时间：2026-12-25 14:03
 
 DOMAIN,download.jetbrains.com
 DOMAIN,download.microsoft.com
@@ -145,7 +145,6 @@ DOMAIN-SUFFIX,fanqiesdk.com
 DOMAIN-SUFFIX,fanqiesdkpic.com
 DOMAIN-SUFFIX,fanqiesdkstatic.com
 DOMAIN-SUFFIX,fanqiesdkvod.com
-DOMAIN-SUFFIX,fast.com
 DOMAIN-SUFFIX,feelgood.cn
 DOMAIN-SUFFIX,feiliao.com
 DOMAIN-SUFFIX,feishu.cn
@@ -280,10 +279,6 @@ DOMAIN-SUFFIX,oortgslb.com
 DOMAIN-SUFFIX,pacmantwo.com
 DOMAIN-SUFFIX,pangle.cn
 DOMAIN-SUFFIX,pangolin-dsp-toutiao-b.com
-DOMAIN-SUFFIX,pangolin-dsp-toutiao.com
-DOMAIN-SUFFIX,pangolin-sdk-toutiao-b.com
-DOMAIN-SUFFIX,pangolin-sdk-toutiao.com
-DOMAIN-SUFFIX,pangolin-sdk-toutiao1.com
 DOMAIN-SUFFIX,panplayable-toutiao-b.com
 DOMAIN-SUFFIX,panplayable-toutiao.com
 DOMAIN-SUFFIX,paypal-mktg.com

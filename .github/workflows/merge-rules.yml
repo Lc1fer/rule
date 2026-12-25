@@ -10,6 +10,7 @@ on:
   push:
     branches: ['main']
     paths:
+      - 'lan.txt'
       - 'scripts/merge-rules.js'
       - '.github/workflows/merge-rules.yml'
 
@@ -50,15 +51,54 @@ jobs:
         continue-on-error: true
         run: node scripts/merge-rules.js
 
+      # 若分支已启用并跟踪了 JSON/SRS 产物，则同步重新编译，避免与 TXT 长期不同步。
+      - name: Detect tracked JSON and SRS outputs
+        id: compiled
+        run: |
+          set -euo pipefail
+          if [[ -n "$(git ls-files -- ':(top,glob)*.json' ':(top,glob)*.srs')" ]]; then
+            echo "has_compiled=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "has_compiled=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Set up Python
+        if: steps.compiled.outputs.has_compiled == 'true'
+        uses: actions/setup-python@v7
+        with:
+          python-version: '3.13'
+
+      - name: Sync JSON and SRS rule sets
+        if: steps.compiled.outputs.has_compiled == 'true'
+        run: |
+          set -euo pipefail
+          srs_version="$(python - <<'PY'
+          from pathlib import Path
+
+          for path in sorted(Path(".").glob("*.srs")):
+              if path.is_symlink() or not path.is_file():
+                  continue
+              data = path.read_bytes()
+              if len(data) >= 4 and data[:3] == b"SRS" and data[3] in (1, 2):
+                  print(data[3])
+                  break
+          else:
+              print(2)
+          PY
+          )"
+          python scripts/convert_txt_to_json.py --srs-version "$srs_version" --skip-unsupported-type USER-AGENT
+
       - name: Commit changes
         env:
           TARGET_REF: ${{ github.ref }}
+          HAS_COMPILED: ${{ steps.compiled.outputs.has_compiled }}
         run: |
           set -euo pipefail
 
           # 独立执行列表命令，确保失败会中止流程；NUL 分隔保留特殊文件名。
           rule_list="$(mktemp)"
-          trap 'rm -f -- "$rule_list"' EXIT
+          output_list="$(mktemp)"
+          trap 'rm -f -- "$rule_list" "$output_list"' EXIT
           git ls-files --cached --others --exclude-standard -z -- ':(top,glob)*.txt' > "$rule_list"
           mapfile -d '' -t rule_files < "$rule_list"
           if (( ${#rule_files[@]} == 0 )); then
@@ -66,6 +106,24 @@ jobs:
             exit 0
           fi
           git --literal-pathspecs add -- "${rule_files[@]}"
+
+          if [[ "$HAS_COMPILED" == "true" ]]; then
+            python - <<'PY' > "$output_list"
+          import sys
+          from pathlib import Path
+          from runpy import run_path
+
+          rule_names = run_path("scripts/convert_txt_to_json.py")["RULE_NAMES"]
+          for name in rule_names:
+              for extension in ("json", "srs"):
+                  output = Path(f"{name}.{extension}")
+                  if output.is_symlink() or not output.is_file() or output.stat().st_size == 0:
+                      raise SystemExit(f"Missing or invalid rule output: {output}")
+                  sys.stdout.buffer.write(str(output).encode("utf-8") + b"\0")
+          PY
+            mapfile -d '' -t output_files < "$output_list"
+            git --literal-pathspecs add -- "${output_files[@]}"
+          fi
 
           if git diff --cached --quiet; then
             echo "No rule content changes."

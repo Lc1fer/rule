@@ -3,6 +3,14 @@ name: TXT-JSON-Binary
 
 on:
   workflow_dispatch:
+    inputs:
+      srs_version:
+        description: 'SRS / JSON rule-set format version (2 for sing-box 1.10+, 1 for legacy 1.8/1.9)'
+        type: choice
+        default: '2'
+        options:
+          - '2'
+          - '1'
 
 permissions:
   contents: write
@@ -35,12 +43,14 @@ jobs:
           python-version: '3.13'
 
       - name: Convert TXT rules to JSON and SRS
+        env:
+          SRS_VERSION: ${{ inputs.srs_version || '2' }}
         run: |
           set -euo pipefail
 
           # 由转换器统一负责暂存、全量预检和原子替换，避免 cp 跟随输出软链接。
           # sing-box 无 USER-AGENT 对应字段，显式跳过并记录数量。
-          python scripts/convert_txt_to_json.py --skip-unsupported-type USER-AGENT
+          python scripts/convert_txt_to_json.py --srs-version "$SRS_VERSION" --skip-unsupported-type USER-AGENT
 
       - name: Commit changed JSON and SRS together
         env:

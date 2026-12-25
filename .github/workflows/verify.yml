@@ -1,0 +1,55 @@
+name: Verify Scripts and Rules
+
+on:
+  pull_request:
+
+  workflow_dispatch:
+
+  push:
+    branches: ['main']
+    paths:
+      - '*.txt'
+      - 'scripts/**'
+      - 'tests/**'
+      - '.github/workflows/**'
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        shell: bash
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: '24'
+          package-manager-cache: false
+
+      - name: Set up Python
+        uses: actions/setup-python@v7
+        with:
+          python-version: '3.13'
+
+      - name: Run Node.js tests
+        run: node --test tests/merge-rules.test.js
+
+      - name: Run Python tests
+        run: python -m unittest discover -s tests -v
+
+      - name: Dry-run TXT to JSON/SRS conversion
+        run: |
+          set -euo pipefail
+          out_v2="$(mktemp -d)"
+          out_v1="$(mktemp -d)"
+          trap 'rm -rf -- "$out_v2" "$out_v1"' EXIT
+          python scripts/convert_txt_to_json.py --output-dir "$out_v2" --srs-version 2 --skip-unsupported-type USER-AGENT
+          python scripts/convert_txt_to_json.py --output-dir "$out_v1" --srs-version 1 --skip-unsupported-type USER-AGENT
